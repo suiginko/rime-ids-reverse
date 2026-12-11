@@ -461,7 +461,8 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     local start = segmentation:get_current_start_position()
 
     if start == 0 and (not ctx or not ctx:get_option("ascii_mode"))
-       and starts_with(input, env.config.search.prefix) then
+       and ((env.config.search.prefix == "" and #input > 0)
+            or starts_with(input, env.config.search.prefix)) then
       local seg = Segment(0, #input)
       seg.tags = Set({ env.config.search.tag })
       seg.prompt = env.config.search.tips

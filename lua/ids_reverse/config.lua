@@ -102,7 +102,7 @@ local function create_config_module(text, store_mod, codec_mod)
     cfg.hybrid.prefix = get_s("hybrid_prefix", cfg.hybrid.prefix)
     cfg.hybrid.tag = get_s("hybrid_tag", cfg.hybrid.tag)
     cfg.hybrid.tips = get_s("hybrid_tips", cfg.hybrid.tips)
-    if cfg.search.prefix == cfg.hybrid.prefix then
+    if cfg.search.prefix ~= "" and cfg.search.prefix == cfg.hybrid.prefix then
       log_error("ids_reverse: search_prefix 与 hybrid_prefix 相同（'"
                 .. cfg.search.prefix .. "'），search 模式优先")
     end

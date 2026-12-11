@@ -8,9 +8,9 @@
 
 | schema_id | 拼写编码 | 示例 |
 | :--- | :--- | :--- |
-| `ids_reverse` | 全拼 | `Imumu` → 林、`Ilaiquanyu` → 𩻜、`Ijianjianjian` → 𧢞 |
-| `ids_reverse_xh` | 小鹤双拼 | `Imumu` → 林、`Ildqryu` → 𩻜、`Ijmjmjm` → 𧢞 |
-| `ids_reverse_zr` | 自然码双拼 | `Imumu` → 林、`Illqryu` → 𩻜、`Ijmjmjm` → 𧢞 |
+| `ids_reverse` | 全拼 | `mumu` → 林、`laiquanyu` → 𩻜、`jianjianjian` → 𧢞 |
+| `ids_reverse_xh` | 小鹤双拼 | `mumu` → 林、`ldqryu` → 𩻜、`jmjmjm` → 𧢞 |
+| `ids_reverse_zr` | 自然码双拼 | `mumu` → 林、`llqryu` → 𩻜、`jmjmjm` → 𧢞 |
 
 ## 使用方式
 
