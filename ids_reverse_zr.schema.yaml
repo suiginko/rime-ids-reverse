@@ -1,0 +1,101 @@
+# Rime 汉字部件反查独立方案 — 自然码双拼版（Lua 版，免编译 C++ 插件）
+schema:
+  schema_id: ids_reverse_zr
+  name: "部件检字·自然码"
+  version: "5.0"
+  author:
+    - librime-ids-reverse
+    - suiginko
+  description: |
+    全量 Unicode 汉字（10.3 万+）部件反查方案（IDS5 索引，自然码双拼）：
+    - I 模式（大写 I 引导）：部首拼音检字（如 Imumu -> 林，Illqryu -> 𩻜，Ijmjmjm -> 𧢞）
+    - O 模式（大写 O 引导）：汉字/笔画/拼音混合与加减法检字
+
+switches:
+  - name: ascii_mode
+    reset: 0
+  - name: show_pinyin
+    reset: 1
+  - name: show_ids
+    reset: 1
+  - name: show_unicode
+    reset: 1
+  - name: show_block
+    reset: 1
+
+engine:
+  processors:
+    - lua_processor@*ids_reverse*processor@ids_reverse
+    - ascii_composer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - lua_segmentor@*ids_reverse*segmentor@ids_reverse
+    - abc_segmentor
+    - fallback_segmentor
+  translators:
+    - echo_translator
+    - lua_translator@*ids_reverse*translator@ids_reverse
+  filters:
+    - lua_filter@*ids_reverse*filter@ids_reverse
+    - uniquifier
+
+speller:
+  alphabet: "abcdefghijklmnopqrstuvwxyz'"
+  delimiter: " '"
+
+menu:
+  page_size: 5
+
+ids_reverse:
+  data_file: build/ids_data.bin
+  custom_file: ids_custom.txt
+  max_results: 150
+  algebra:
+    - xform/^([aoe])(ng)?$/$1$1$2/
+    - xform/iu$/Q/
+    - xform/(.)[iu]a$/$1W/
+    - xform/[uv]an$/R/
+    - xform/[uv]e$/T/
+    - xform/(.)(ing|uai)$/$1Y/
+    - xform/^sh/U/
+    - xform/^ch/I/
+    - xform/^zh/V/
+    - xform/uo$/O/
+    - xform/[uv]n$/P/
+    - xform/(.)i?ong$/$1S/
+    - xform/(.)[iu]ang$/$1D/
+    - xform/(.)en$/$1F/
+    - xform/(.)eng$/$1G/
+    - xform/(.)ang$/$1H/
+    - xform/(.)ian$/$1M/
+    - xform/(.)an$/$1J/
+    - xform/(.)iao$/$1C/
+    - xform/(.)ao$/$1K/
+    - xform/(.)ai$/$1L/
+    - xform/(.)ei$/$1Z/
+    - xform/(.)ie$/$1X/
+    - xform/(.)ui$/$1V/
+    - xform/(.)ou$/$1B/
+    - xform/(.)in$/$1N/
+    - xlit/QWRTYUIOPSDFGHMJCKLZXVBN/qwrtyuiopsdfghmjcklzxvbn/
+  show_pinyin: true
+  show_ids: true
+  show_unicode: true
+  show_block: true
+  ids_format: unicode
+  variant_trigger: "/"
+  variant_replace_key: "Shift+V"
+  ids_commit_key: "Control+Shift+I"
+
+  search_prefix: "I"
+  search_tag: ids_reverse_search
+  search_tips: "〔部首自然码检字〕"
+
+  hybrid_prefix: "O"
+  hybrid_tag: ids_reverse_hybrid
+  hybrid_tips: "〔汉字部件检字〕"

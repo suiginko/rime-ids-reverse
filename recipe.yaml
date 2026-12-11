@@ -7,6 +7,8 @@ recipe:
 
 install_files: >-
   ids_reverse.schema.yaml
+  ids_reverse_xh.schema.yaml
+  ids_reverse_zr.schema.yaml
   ids_custom.txt
   build/ids_data.bin
   lua/ids_reverse.lua
