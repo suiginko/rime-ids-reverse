@@ -17,6 +17,7 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
   local decode_next = text.decode_next
   local cp_to_utf8 = text.cp_to_utf8
   local utf8_length = text.utf8_length
+  local utf8_chars = text.utf8_chars
   local last_utf8_char_bytes = text.last_utf8_char_bytes
   local has_han_char = text.has_han_char
   local is_component_expression = text.is_component_expression
@@ -573,8 +574,20 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     local codec = get_codec(store, env.config)
     local disabled = env.config.disabled_blocks_enabled
                      and env.config.disabled_blocks or nil
-    local results = search_components(store, query_raw, env.config.max_results,
-                                      codec, disabled)
+    local results
+    if query_raw:match("^[A-Za-z'/%._ \t]+$") then
+      results = search_components(store, query_raw, env.config.max_results,
+                                  codec, disabled)
+    else
+      local tokens = {}
+      for _, ch in ipairs(utf8_chars(query_raw)) do
+        if ch ~= " " and ch ~= "\t" then
+          tokens[#tokens + 1] = ch
+        end
+      end
+      results = search_hybrid(store, tokens, codec, env.config.max_results,
+                              disabled)
+    end
     if #results == 0 then return end
     emit_candidates_from_ids(store, results, start_pos, end_pos,
                              prefix == "" and "" or input,
