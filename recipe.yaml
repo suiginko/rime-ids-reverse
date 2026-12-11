@@ -1,0 +1,19 @@
+# encoding: utf-8
+---
+recipe:
+  Rx: suiginko/rime-ids-reverse
+  description: >-
+    Rime 汉字部件反查方案（I 模式部首拼音检字 + O 模式混合检字，IDS5 Lua 版）
+
+install_files: >-
+  ids_reverse.schema.yaml
+  ids_custom.txt
+  build/ids_data.bin
+  lua/ids_reverse.lua
+  lua/ids_reverse/codec.lua
+  lua/ids_reverse/components.lua
+  lua/ids_reverse/config.lua
+  lua/ids_reverse/regex.lua
+  lua/ids_reverse/search.lua
+  lua/ids_reverse/store.lua
+  lua/ids_reverse/text.lua
