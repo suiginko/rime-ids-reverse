@@ -95,11 +95,16 @@ local function create_config_module(text, store_mod, codec_mod)
       if v and v ~= "" then return v end
       return dst
     end
+    local function get_prefix(key, dst)
+      local v = conf:get_string(ns .. "/" .. key)
+      if v ~= nil then return v end
+      return dst
+    end
 
-    cfg.search.prefix = get_s("search_prefix", cfg.search.prefix)
+    cfg.search.prefix = get_prefix("search_prefix", cfg.search.prefix)
     cfg.search.tag = get_s("search_tag", cfg.search.tag)
     cfg.search.tips = get_s("search_tips", cfg.search.tips)
-    cfg.hybrid.prefix = get_s("hybrid_prefix", cfg.hybrid.prefix)
+    cfg.hybrid.prefix = get_prefix("hybrid_prefix", cfg.hybrid.prefix)
     cfg.hybrid.tag = get_s("hybrid_tag", cfg.hybrid.tag)
     cfg.hybrid.tips = get_s("hybrid_tips", cfg.hybrid.tips)
     if cfg.search.prefix ~= "" and cfg.search.prefix == cfg.hybrid.prefix then
