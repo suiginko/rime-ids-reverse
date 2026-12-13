@@ -51,6 +51,11 @@ speller:
 menu:
   page_size: 5
 
+key_binder:
+  bindings:
+    - { when: has_menu, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+
 ids_reverse:
   data_file: build/ids_data.bin
   custom_file: ids_custom.txt
