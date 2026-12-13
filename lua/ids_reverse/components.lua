@@ -43,6 +43,7 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
   local shorten_last_component_char = config_mod.shorten_last_component_char
   local build_hybrid_input = config_mod.build_hybrid_input
   local has_variants = config_mod.has_variants
+  local is_single_char_decomp_state = config_mod.is_single_char_decomp_state
   local enter_o_mode = config_mod.enter_o_mode
   local leave_o_mode = config_mod.leave_o_mode
   local selected_segment = config_mod.selected_segment
@@ -222,10 +223,69 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     end
   end
 
+  local function handle_utf8_byte(code, ctx, env)
+    local u32 = code & 0xFFFFFFFF
+    local b
+    if u32 >= 0xFFFFFF80 then
+      b = u32 & 0xFF
+    elseif code >= 0x80 and code <= 0xFF then
+      b = code
+    else
+      return false
+    end
+    local buf = env._utf8_buf or ""
+    local need = env._utf8_need or 0
+    if need == 0 then
+      if b >= 0xC2 and b <= 0xDF then
+        env._utf8_buf = string.char(b)
+        env._utf8_need = 1
+      elseif b >= 0xE0 and b <= 0xEF then
+        env._utf8_buf = string.char(b)
+        env._utf8_need = 2
+      elseif b >= 0xF0 and b <= 0xF4 then
+        env._utf8_buf = string.char(b)
+        env._utf8_need = 3
+      end
+      return true
+    end
+    if b >= 0x80 and b <= 0xBF then
+      buf = buf .. string.char(b)
+      need = need - 1
+      if need == 0 then
+        env._utf8_buf = ""
+        env._utf8_need = 0
+        ctx:push_input(buf)
+      else
+        env._utf8_buf = buf
+        env._utf8_need = need
+      end
+    else
+      env._utf8_buf = ""
+      env._utf8_need = 0
+    end
+    return true
+  end
+
   local function processor_func(key_event, env)
     if key_event:release() then return 2 end
     local ctx = env.engine.context
     if not ctx then return 2 end
+
+    if handle_utf8_byte(key_event.keycode, ctx, env) then return 1 end
+
+    if env.config.hybrid.prefix == "" and ctx:is_composing()
+       and not key_event:ctrl() and not key_event:alt() then
+      local c, r = key_event.keycode, key_event:repr()
+      local op = nil
+      if c == 0x2D or r == "minus" or r == "-" then op = "-"
+      elseif c == 0x2B or c == 0x3D or r == "plus" or r == "equal" or r == "+" or r == "=" then op = "+"
+      elseif c == 0x21 or r == "!" or r == "exclam" or (c == 0x31 and key_event:shift()) then op = "!"
+      end
+      if op and has_han_char(ctx.input) then
+        ctx:push_input(op)
+        return 1
+      end
+    end
 
     if not is_reverse_active(ctx, env.config.hybrid.prefix) then
       leave_o_mode(ctx)
@@ -407,6 +467,18 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     end
 
     if is_letter or is_minus or is_plus or is_exclude then
+      local st_check = read_hybrid_state(ctx, env.config.hybrid.prefix)
+      if st_check.pending == ""
+         and is_single_char_decomp_state(st_check.components) then
+        return 1
+      end
+      if env.config.hybrid.prefix == ""
+         and (is_minus or is_plus or is_exclude)
+         and ctx.input ~= "" and has_han_char(ctx.input) then
+        local op = is_minus and "-" or (is_plus and "+" or "!")
+        ctx:push_input(op)
+        return 1
+      end
       local variant_result = ctx:get_property(VARIANTS_RESULT_PROPERTY)
       if variant_result ~= "" then
         local st = read_hybrid_state(ctx, env.config.hybrid.prefix)
@@ -779,7 +851,8 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     end
   end
 
-  local function filter_applies_to_segment(_seg, env)
+  local function filter_applies_to_segment(seg, env)
+    if seg and seg:has_tag(env.config.search.tag) then return false end
     local ctx = env.engine.context
     if not ctx or ctx:get_option("ascii_mode") then return false end
     local inp = ctx.input or ""

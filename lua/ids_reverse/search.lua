@@ -16,6 +16,8 @@ local function create_search_module(text, store_mod)
   local decode_next = text.decode_next
   local cp_to_utf8 = text.cp_to_utf8
   local utf8_chars = text.utf8_chars
+  local utf8_length = text.utf8_length
+  local has_han_char = text.has_han_char
   local canon = text.canon
   local boost_exact_structure = text.boost_exact_structure
   local boost_exact_order = text.boost_exact_order
@@ -2363,9 +2365,68 @@ local function create_search_module(text, store_mod)
     return results
   end
 
+  local function has_idc_str(ids)
+    if not ids or ids == "" then return false end
+    local i = 0
+    while i < #ids do
+      local cp
+      cp, i = decode_next(ids, i)
+      if cp >= 0x2FF0 and cp <= 0x2FFF then return true end
+      if cp == 0 then break end
+    end
+    return false
+  end
+
+  local function collect_recursive_components(store, ch)
+    local out, seen, visited = {}, {}, {}
+    local queue = { { comp = ch, depth = 0 } }
+    local head = 1
+    while head <= #queue do
+      local cur = queue[head]
+      head = head + 1
+      local comp, depth = cur.comp, cur.depth
+      if depth <= 6 and utf8_length(comp) == 1 then
+        local cp = decode_next(comp, 0)
+        local id = cp ~= 0 and store:id_of_cp(cp) or INVALID_ID
+        if id ~= INVALID_ID and not visited[id] then
+          visited[id] = true
+          local _, ids = store:cold(id)
+          if has_idc_str(ids) then
+            for _, t in ipairs(store:leaves(id)) do
+              local s = store:token_str_of(t)
+              if s ~= "" and s ~= comp then
+                if not seen[s] then
+                  seen[s] = true
+                  out[#out + 1] = s
+                end
+                if not store:is_atomic_token(t)
+                   and not store:is_atomic_token(store:canon_token(t)) then
+                  queue[#queue + 1] = { comp = s, depth = depth + 1 }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    if #out == 0 then out[1] = ch end
+    return out
+  end
+
   --- O 模式（汉字部件检字）：求值 RPN 状态层并检索复合汉字 ID 列表。
   function M.search_hybrid(store, components, codec, max_results, disabled_blocks)
     if #components == 0 then return {} end
+    if #components == 2 and utf8_length(components[1]) == 1
+       and has_han_char(components[1]) and components[2] == "-" then
+      local leaves = collect_recursive_components(store, components[1])
+      local results = pure_subtraction_results(store, leaves)
+      if #results > max_results then
+        local trimmed = {}
+        for i = 1, max_results do trimmed[i] = results[i] end
+        return trimmed
+      end
+      return results
+    end
     local cache_key = table.concat(components, "\1") .. ":" .. codec.id .. ":"
                       .. max_results .. disabled_cache_key(disabled_blocks)
     local hit = cache_get(hybrid_cache, cache_key)
