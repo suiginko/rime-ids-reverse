@@ -276,10 +276,16 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     if env.config.hybrid.prefix == "" and ctx:is_composing()
        and not key_event:ctrl() and not key_event:alt() then
       local c, r = key_event.keycode, key_event:repr()
+      local unshifted_ops = env.config.unshifted_operators ~= false
       local op = nil
-      if c == 0x2D or r == "minus" or r == "-" then op = "-"
-      elseif c == 0x2B or c == 0x3D or r == "plus" or r == "equal" or r == "+" or r == "=" then op = "+"
-      elseif c == 0x21 or r == "!" or r == "exclam" or (c == 0x31 and key_event:shift()) then op = "!"
+      if c == 0x5F or r == "underscore" or r == "_"
+         or (unshifted_ops and (c == 0x2D or r == "minus" or r == "-")) then
+        op = "-"
+      elseif c == 0x2B or r == "plus" or r == "+"
+             or (unshifted_ops and (c == 0x3D or r == "equal" or r == "=")) then
+        op = "+"
+      elseif c == 0x21 or r == "!" or r == "exclam" or (c == 0x31 and key_event:shift()) then
+        op = "!"
       end
       if op and has_han_char(ctx.input) then
         ctx:push_input(op)
