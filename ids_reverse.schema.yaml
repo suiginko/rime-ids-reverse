@@ -59,6 +59,7 @@ ids_reverse:
   show_ids: true
   show_unicode: true
   show_block: true
+  unshifted_operators: false
   ids_format: unicode
   variant_trigger: "/"
   variant_replace_key: "Shift+V"
