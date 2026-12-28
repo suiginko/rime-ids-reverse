@@ -309,6 +309,21 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     end
   end
 
+  local function try_cjk_paging(ch, ctx, env)
+    if not ctx:has_menu() then return false end
+    local send_key = nil
+    if ch == "【" or ch == "，" then
+      send_key = "Page_Up"
+    elseif ch == "】" or ch == "。" then
+      send_key = "Page_Down"
+    end
+    if not send_key then return false end
+    if _G.KeyEvent and env.engine and env.engine.process_key then
+      env.engine:process_key(_G.KeyEvent(send_key))
+    end
+    return true
+  end
+
   local function handle_utf8_byte(code, ctx, env)
     local u32 = code & 0xFFFFFFFF
     local b
@@ -340,7 +355,9 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
       if need == 0 then
         env._utf8_buf = ""
         env._utf8_need = 0
-        ctx:push_input(buf)
+        if not try_cjk_paging(buf, ctx, env) then
+          ctx:push_input(buf)
+        end
       else
         env._utf8_buf = buf
         env._utf8_need = need
@@ -358,6 +375,21 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     if not ctx then return 2 end
 
     if handle_utf8_byte(key_event.keycode, ctx, env) then return 1 end
+
+    if not key_event:ctrl() and not key_event:alt() and ctx:has_menu() then
+      local c = key_event.keycode
+      if c == 0x3010 or c == 0xFF0C then
+        if _G.KeyEvent and env.engine and env.engine.process_key then
+          env.engine:process_key(_G.KeyEvent("Page_Up"))
+        end
+        return 1
+      elseif c == 0x3011 or c == 0x3002 then
+        if _G.KeyEvent and env.engine and env.engine.process_key then
+          env.engine:process_key(_G.KeyEvent("Page_Down"))
+        end
+        return 1
+      end
+    end
 
     if env.config.hybrid.prefix == "" and ctx:is_composing()
        and not key_event:ctrl() and not key_event:alt() then
@@ -377,6 +409,8 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
              and (r == env.config.operator.variant
                   or (c > 0 and c < 0x80
                       and string.char(c) == env.config.operator.variant)
+                  or (env.config.operator.variant == "="
+                      and (c == 0x3D or r == "equal"))
                   or (env.config.operator.variant == "&"
                       and (c == 0x26 or r == "ampersand"))) then
         op = env.config.operator.variant

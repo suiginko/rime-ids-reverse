@@ -53,7 +53,10 @@ menu:
 
 key_binder:
   bindings:
-    - { when: has_menu, accept: equal, send: Page_Down }
+    - { when: has_menu, accept: bracketleft, send: Page_Up }
+    - { when: has_menu, accept: bracketright, send: Page_Down }
+    - { when: has_menu, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
 
 ids_reverse:
   data_file: build/ids_data.bin
@@ -102,7 +105,7 @@ ids_reverse:
     plus: "+"
     minus: "-"
     exclude: "!"
-    variant: "&"
+    variant: "="
   variant_trigger: "/"
   replace_key: "Tab"
   replace_digit_modifier: "Control"
