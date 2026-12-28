@@ -365,7 +365,7 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
       local unshifted_ops = env.config.unshifted_operators ~= false
       local op = nil
       if c == 0x5F or r == "underscore" or r == "_"
-         or (unshifted_ops and (c == 0x2D or r == "minus" or r == "-")) then
+         or c == 0x2D or r == "minus" or r == "-" then
         op = "-"
       elseif c == 0x2B or r == "plus" or r == "+"
              or (unshifted_ops and (c == 0x3D or r == "equal" or r == "=")) then
