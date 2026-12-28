@@ -686,7 +686,8 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
     local start = segmentation:get_current_start_position()
 
     if start == 0 and (not ctx or not ctx:get_option("ascii_mode"))
-       and starts_with(input, env.config.search.prefix) then
+       and (env.config.search.prefix == ""
+            or starts_with(input, env.config.search.prefix)) then
       local seg = Segment(0, #input)
       seg.tags = Set({ env.config.tag })
       seg.prompt = env.config.search.tips
@@ -960,7 +961,8 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
 
   local function translator_func(input, segment, env)
     if segment:has_tag(env.config.tag)
-       and starts_with(input, env.config.search.prefix) then
+       and (env.config.search.prefix == ""
+            or starts_with(input, env.config.search.prefix)) then
       query_search(input, segment, env)
     else
       query_hybrid(segment, env)
