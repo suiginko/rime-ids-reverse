@@ -12,13 +12,16 @@ local function create_search_module(text, store_mod)
   local NO_TOKEN = text.NO_TOKEN
   local CANON_EQUIV = text.CANON_EQUIV
   local ascii_lower = text.ascii_lower
-  local is_ascii_alpha_only = text.is_ascii_alpha_only
+  local is_ascii_code_only = text.is_ascii_code_only
   local decode_next = text.decode_next
   local cp_to_utf8 = text.cp_to_utf8
   local utf8_chars = text.utf8_chars
   local utf8_length = text.utf8_length
   local has_han_char = text.has_han_char
   local canon = text.canon
+  local is_component_char = text.is_component_char
+  local operator_canonical = text.operator_canonical
+  local DEFAULT_OPERATORS = text.DEFAULT_OPERATORS
   local boost_exact_structure = text.boost_exact_structure
   local boost_exact_order = text.boost_exact_order
   local EXACT_ALT_PENALTY = text.EXACT_ALT_PENALTY
@@ -214,11 +217,26 @@ local function create_search_module(text, store_mod)
   -- -------------------------------------------------------------------------
 
   --- 将用户输入项（编码或单字/偏旁）归一为规范部件名。
+  --- 传入 codec 时先做输入编码解码（I 模式）；O 模式直接按汉字部件归一。
   function M.normalize_component(store, raw, codec)
     local s = strip_space(raw)
     if s == "" then return s end
-    local decoded = codec:decode_exact(s)
-    if #decoded > 0 then return canon(decoded[1]) end
+    if codec then
+      local decoded = codec:decode_exact(s)
+      if #decoded > 0 then return canon(decoded[1]) end
+    end
+    return canon(s)
+  end
+
+  --- I 模式拼音项归一化：无调编码可能映射多个带调拼音时保留原始编码，
+  --- 让后续查询合并所有声调，而不是只取首个拼音。
+  local function normalize_pinyin_term(raw, codec)
+    local s = strip_space(raw)
+    if s == "" then return s end
+    local lower = ascii_lower(s)
+    local decoded = codec:decode_exact(lower)
+    if #decoded == 1 then return canon(decoded[1]) end
+    if #decoded > 1 then return canon(lower) end
     return canon(s)
   end
 
@@ -449,7 +467,7 @@ local function create_search_module(text, store_mod)
       add_token(t)
       if #keys > 0 then return keys end
     end
-    if use_py_post and store.has_py_post and is_ascii_alpha_only(term) then
+    if use_py_post and store.has_py_post and is_ascii_code_only(term) then
       if add_py_post(ascii_lower(term)) then return keys end
     end
     local pit = store.py_map[term]
@@ -457,10 +475,29 @@ local function create_search_module(text, store_mod)
       for _, token in ipairs(pit) do add_token(token) end
       if #keys > 0 then return keys end
     end
+    -- 无调编码映射到多个带调拼音时，合并所有声调的 postings。
+    if codec and is_ascii_code_only(term) then
+      local decoded = codec:decode_exact(ascii_lower(term))
+      if #decoded > 1 then
+        local handled = false
+        for _, py in ipairs(decoded) do
+          if add_py_post(py) then
+            handled = true
+          else
+            local tokens = store.py_map[py]
+            if tokens then
+              handled = true
+              for _, token in ipairs(tokens) do add_token(token) end
+            end
+          end
+        end
+        if handled then return keys end
+      end
+    end
     local rt = store:resolve_term(term)
     if rt ~= nil then add_token(rt) end
     if #keys > 0 or not allow_prefix or not codec
-       or not is_ascii_alpha_only(term) then
+       or not is_ascii_code_only(term) then
       return keys
     end
     -- I 模式前缀码：优先使用 PY_POST 折叠前缀音节。
@@ -639,12 +676,6 @@ local function create_search_module(text, store_mod)
   -- 逆波兰部件后缀代数 (+ / - / !)
   -- -------------------------------------------------------------------------
 
-  local function normalize_algebra_item(store, raw, codec)
-    local s = strip_space(raw)
-    if #utf8_chars(s) == 1 then return s end
-    return M.normalize_component(store, s, codec)
-  end
-
   local function subtract_character(store, base, neg, depth, from_leaf)
     local norm_base = canon(base)
     local norm_neg = canon(neg)
@@ -721,16 +752,9 @@ local function create_search_module(text, store_mod)
     return table.concat(out)
   end
 
-  local function expand_rpn_operand(store, raw, codec)
+  local function expand_rpn_operand(store, raw)
     local s = clean_operand_text(strip_space(raw))
     if s == "" then return nil end
-
-    if is_ascii_alpha_only(s) then
-      local item = normalize_algebra_item(store, s, codec)
-      if item == "" then return nil end
-      return { components = { item }, excludes = {}, has_sub = false,
-               plus_after_sub = false }
-    end
 
     local tokens, has_operator = {}, false
     local pos = 0
@@ -746,7 +770,9 @@ local function create_search_module(text, store_mod)
         local start = pos
         local cp
         cp, pos = decode_next(s, pos)
-        if cp == 0 or pos == start then return nil end
+        if cp == 0 or pos == start or not is_component_char(cp) then
+          return nil
+        end
         tokens[#tokens + 1] = s:sub(start + 1, pos)
       end
     end
@@ -756,7 +782,7 @@ local function create_search_module(text, store_mod)
                plus_after_sub = false }
     end
 
-    local comps, ex, pure_sub, has_sub = M.evaluate_rpn_layers(store, tokens, codec)
+    local comps, ex, pure_sub, has_sub = M.evaluate_rpn_layers(store, tokens)
     if not comps then return nil end
     return {
       components = comps,
@@ -766,8 +792,8 @@ local function create_search_module(text, store_mod)
     }
   end
 
-  --- 求值逆波兰部件表达式，返回 `(正选部件, 排除部件, 是否纯减法, 是否含减法)`。
-  function M.evaluate_rpn_layers(store, components, codec)
+  --- 求值逆波兰汉字部件表达式，返回 `(正选部件, 排除部件, 是否纯减法, 是否含减法)`。
+  function M.evaluate_rpn_layers(store, components)
     local stack = {}
     local excludes = {}
 
@@ -803,7 +829,7 @@ local function create_search_module(text, store_mod)
         for _, c in ipairs(value.components) do excludes[#excludes + 1] = c end
         for _, e in ipairs(value.excludes) do excludes[#excludes + 1] = e end
       else
-        local value = expand_rpn_operand(store, token, codec)
+        local value = expand_rpn_operand(store, token)
         if not value then return nil end
         stack[#stack + 1] = value
       end
@@ -973,17 +999,17 @@ local function create_search_module(text, store_mod)
     if missing == 0 then
       if extra == 0 then
         score = 100000000 + ordered_bonus
-        if block == 0 then score = score + 30000000
-        elseif block == 1 then score = score + 15000000 end
+        if block == 0 then score = score + 300000
+        elseif block == 1 then score = score + 150000 end
       else
-        score = 30000000 - extra * 500000 + ordered_bonus // 2
-        if block == 0 then score = score + 4000000
-        elseif block == 1 then score = score + 2000000 end
+        score = 30000000 - extra * 1000000 + ordered_bonus // 2
+        if block == 0 then score = score + 100000
+        elseif block == 1 then score = score + 50000 end
       end
     else
-      score = -missing * 5000000 - extra * 500000
-      if block == 0 then score = score + 4000000
-      elseif block == 1 then score = score + 2000000 end
+      score = -missing * 10000000 - extra * 1000000
+      if block == 0 then score = score + 100000
+      elseif block == 1 then score = score + 50000 end
     end
     return score
   end
@@ -992,7 +1018,7 @@ local function create_search_module(text, store_mod)
     local idx_map, need_arr, needed, n = {}, {}, false, 0
     for _, r in ipairs(raw or normalized) do
       for _, ch in ipairs(utf8_chars(r)) do
-        if not is_ascii_alpha_only(ch) then
+        if not is_ascii_code_only(ch) then
           local t = store:find_token(ch)
           if t ~= nil then
             local qi = idx_map[t]
@@ -1066,14 +1092,15 @@ local function create_search_module(text, store_mod)
       local blk = id < nchars and (sbyte(hb, id * 16 + 8) or 0) or 0
       local sc = score_fn(id)
       local blk_bonus = blk == 0 and block0_bonus or (blk == 1 and block1_bonus or 0)
+      local allow_alt_exact = (not single_term) or (#store:leaves(id) <= 1)
       if ordered_exact_ids and ordered_exact_ids[id] then
         sc = boost_exact_order(sc, blk)
       elseif exact_ids and exact_ids[id] then
         sc = boost_exact_structure(sc, blk)
-      elseif sc < exact_base + blk_bonus
+      elseif allow_alt_exact and sc < exact_base + blk_bonus
              and alt_ordered_exact_ids and alt_ordered_exact_ids[id] then
         sc = boost_alt_exact_order(sc, blk)
-      elseif sc < exact_base + blk_bonus
+      elseif allow_alt_exact and sc < exact_base + blk_bonus
              and alt_exact_ids and alt_exact_ids[id] then
         sc = boost_alt_exact_structure(sc, blk)
       end
@@ -1165,14 +1192,18 @@ local function create_search_module(text, store_mod)
   end
 
   local function score_hybrid_tokens(store, id, q, is_alt_exact)
-    local best = eval_hybrid_token_pair(store, id, store:leaves(id), store:atomics(id), q)
+    local main_leaves = store:leaves(id)
+    local best = eval_hybrid_token_pair(store, id, main_leaves, store:atomics(id), q)
     if best < 100000000 and (is_alt_exact or best < 20000000) then
       local alts = store:alt_trees(id)
       for i = 1, #alts do
         local alt = alts[i]
-        local sc = eval_hybrid_token_pair(store, id, alt.leaves, alt.atoms, q)
-        if sc >= 100000000 then sc = sc - EXACT_ALT_PENALTY end
-        if sc > best then best = sc end
+        -- 跳过因 IDS 含占位符（如 `⿰口？`）被截断为单叶的异常兼容拆法。
+        if not (#q.norm == 1 and #alt.leaves == 1 and #main_leaves >= 2) then
+          local sc = eval_hybrid_token_pair(store, id, alt.leaves, alt.atoms, q)
+          if sc >= 100000000 then sc = sc - EXACT_ALT_PENALTY end
+          if sc > best then best = sc end
+        end
       end
     end
     return best
@@ -1272,7 +1303,7 @@ local function create_search_module(text, store_mod)
 
   -- 顶层叶子结构多音节全组合采集 ------------------------------------------
 
-  local function expand_term_tokens(store, term, pinyin_terms, limit)
+  local function expand_term_tokens(store, term, pinyin_terms, limit, codec)
     local out, seen = {}, {}
     local function push(t)
       t = store:canon_token(t)
@@ -1281,13 +1312,38 @@ local function create_search_module(text, store_mod)
         out[#out + 1] = t
       end
     end
-    if pinyin_terms and is_ascii_alpha_only(term) then
-      local tokens = store.py_map[ascii_lower(term)]
-      if not tokens then return out end
-      for _, t in ipairs(tokens) do
-        if store:has_post(t) then
-          push(t)
-          if #out >= limit then break end
+    if pinyin_terms and is_ascii_code_only(term) then
+      local lower = ascii_lower(term)
+      local tokens = store.py_map[lower]
+      if tokens then
+        for _, t in ipairs(tokens) do
+          if store:has_post(t) then
+            push(t)
+            if #out >= limit then return out end
+          end
+        end
+        return out
+      end
+      if codec then
+        local decoded = codec:decode_exact(lower)
+        if #decoded > 1 then
+          local lists, max_len = {}, 0
+          for _, py in ipairs(decoded) do
+            local ts = store.py_map[py]
+            if ts and #ts > 0 then
+              lists[#lists + 1] = ts
+              if #ts > max_len then max_len = #ts end
+            end
+          end
+          for col = 1, max_len do
+            for _, ts in ipairs(lists) do
+              local t = ts[col]
+              if t ~= nil and store:has_post(t) then
+                push(t)
+                if #out >= limit then return out end
+              end
+            end
+          end
         end
       end
       return out
@@ -1319,7 +1375,7 @@ local function create_search_module(text, store_mod)
     end
   end
 
-  local function collect_exact_structures(store, normalized, pinyin_terms)
+  local function collect_exact_structures(store, normalized, pinyin_terms, codec)
     local n_terms = #normalized
     local per_term_limit = MAX_TOKENS_PER_TERM
     if n_terms == 1 then per_term_limit = 256
@@ -1333,7 +1389,8 @@ local function create_search_module(text, store_mod)
     for i, term in ipairs(normalized) do
       local tokens = by_term[term]
       if not tokens then
-        tokens = expand_term_tokens(store, term, pinyin_terms, per_term_limit)
+        tokens = expand_term_tokens(store, term, pinyin_terms, per_term_limit,
+                                    codec)
         by_term[term] = tokens
       end
       if #tokens == 0 then return {}, {}, {}, {} end
@@ -1460,13 +1517,36 @@ local function create_search_module(text, store_mod)
         out[#out + 1] = t
       end
     end
-    if not is_ascii_alpha_only(term) then return out end
+    if not is_ascii_code_only(term) then return out end
     local lower = ascii_lower(term)
     local tokens = store.py_map[lower]
     if tokens then
       for _, t in ipairs(tokens) do
         push(t, exact_limit)
         if #out >= exact_limit then break end
+      end
+      return out
+    end
+    -- 无调编码映射到多个带调拼音：在精确音节集合内按声调轮询抽样。
+    local decoded = codec:decode_exact(lower)
+    if #decoded > 1 then
+      local lists, max_len = {}, 0
+      for _, py in ipairs(decoded) do
+        local ts = store.py_map[py]
+        if ts and #ts > 0 then
+          lists[#lists + 1] = ts
+          if #ts > max_len then max_len = #ts end
+        end
+      end
+      for col = 1, max_len do
+        if #out >= exact_limit then break end
+        for r = 1, #lists do
+          local t = lists[r][col]
+          if t ~= nil then
+            push(t, exact_limit)
+            if #out >= exact_limit then break end
+          end
+        end
       end
       return out
     end
@@ -2018,12 +2098,34 @@ local function create_search_module(text, store_mod)
     end, alt_exact_ids, alt_ordered_exact_ids)
   end
 
-  local function collect_component_front(store, normalized, disabled_blocks)
-    if #normalized ~= 1 or not is_ascii_alpha_only(normalized[1]) then
+  local function collect_component_front(store, normalized, disabled_blocks,
+                                         codec)
+    if #normalized ~= 1 or not is_ascii_code_only(normalized[1]) then
       return {}
     end
-    local tokens = store.py_map[ascii_lower(normalized[1])]
-    if not tokens then return {} end
+    local lower = ascii_lower(normalized[1])
+    local tokens = store.py_map[lower]
+    if not tokens then
+      local decoded = codec and codec:decode_exact(lower) or {}
+      if #decoded == 0 then return {} end
+      local lists, max_len = {}, 0
+      for _, py in ipairs(decoded) do
+        local ts = store.py_map[py]
+        if ts and #ts > 0 then
+          lists[#lists + 1] = ts
+          if #ts > max_len then max_len = #ts end
+        end
+      end
+      tokens = {}
+      for col = 1, max_len do
+        for _, ts in ipairs(lists) do
+          if ts[col] ~= nil then
+            tokens[#tokens + 1] = ts[col]
+          end
+        end
+      end
+    end
+    if #tokens == 0 then return {} end
     local basic_ext_a, other_blk = {}, {}
     local seen = {}
     for _, t in ipairs(tokens) do
@@ -2129,7 +2231,14 @@ local function create_search_module(text, store_mod)
                                   allow_prefix, pinyin_terms)
     local normalized = {}
     for _, raw in ipairs(leaves) do
-      local n = M.normalize_component(store, raw, codec)
+      local n
+      if pinyin_terms and codec then
+        n = normalize_pinyin_term(raw, codec)
+      elseif codec then
+        n = M.normalize_component(store, raw, codec)
+      else
+        n = canon(strip_space(raw))
+      end
       if n ~= "" then normalized[#normalized + 1] = n end
     end
     if #normalized == 0 then return {} end
@@ -2252,7 +2361,7 @@ local function create_search_module(text, store_mod)
     local exact, ordered_exact, alt_exact, alt_ordered_exact
     if pinyin_terms then
       exact, ordered_exact, alt_exact, alt_ordered_exact =
-          collect_exact_structures(store, normalized, true)
+          collect_exact_structures(store, normalized, true, codec)
       exact = filter_blocks(store, exact, disabled_blocks)
       alt_exact = filter_blocks(store, alt_exact, disabled_blocks)
     else
@@ -2303,7 +2412,8 @@ local function create_search_module(text, store_mod)
     end
 
     if pinyin_terms then
-      local front = collect_component_front(store, normalized, disabled_blocks)
+      local front = collect_component_front(store, normalized, disabled_blocks,
+                                            codec)
       if #front > 0 then
         front = remove_excluded(store, exclude_entries, front)
         local seen_front, with_front = {}, {}
@@ -2413,8 +2523,31 @@ local function create_search_module(text, store_mod)
     return out
   end
 
+  --- 把汉字部件表达式拆为部件字符与规范后缀运算符 token；非法字符返回空。
+  function M.split_component_expression(expression, ops)
+    ops = ops or DEFAULT_OPERATORS
+    local tokens = {}
+    local pos = 0
+    while pos < #expression do
+      local start = pos
+      local cp
+      cp, pos = decode_next(expression, pos)
+      if cp == 0 or pos == start then return {} end
+      local token = expression:sub(start + 1, pos)
+      local canonical = operator_canonical(token, ops)
+      if canonical then
+        tokens[#tokens + 1] = canonical
+      else
+        if cp < 0x80 or not is_component_char(cp) then return {} end
+        tokens[#tokens + 1] = token
+      end
+    end
+    return tokens
+  end
+
   --- O 模式（汉字部件检字）：求值 RPN 状态层并检索复合汉字 ID 列表。
-  function M.search_hybrid(store, components, codec, max_results, disabled_blocks)
+  --- 只处理汉字部件与运算符，不读取拼写代数或输入编码。
+  function M.search_hybrid(store, components, max_results, disabled_blocks)
     if #components == 0 then return {} end
     if #components == 2 and utf8_length(components[1]) == 1
        and has_han_char(components[1]) and components[2] == "-" then
@@ -2427,24 +2560,24 @@ local function create_search_module(text, store_mod)
       end
       return results
     end
-    local cache_key = table.concat(components, "\1") .. ":" .. codec.id .. ":"
+    local cache_key = table.concat(components, "\1") .. ":"
                       .. max_results .. disabled_cache_key(disabled_blocks)
     local hit = cache_get(hybrid_cache, cache_key)
     if hit then return hit end
     local current, excludes, pure_sub, has_sub =
-        M.evaluate_rpn_layers(store, components, codec)
+        M.evaluate_rpn_layers(store, components)
     if not current then
       local empty = {}
       cache_put(hybrid_cache, cache_key, empty, 256)
       return empty
     end
 
-    local exclude_entries = build_exclude_entries(store, excludes, codec)
+    local exclude_entries = build_exclude_entries(store, excludes, nil)
 
     if pure_sub and has_sub and #current > 0 then
       local results = pure_subtraction_results(store, current)
       results = remove_excluded(store, exclude_entries, results)
-      local expanded = search_by_leaves(store, current, codec, max_results,
+      local expanded = search_by_leaves(store, current, nil, max_results,
                                         disabled_blocks, exclude_entries)
       local seen, merged = {}, {}
       for _, id in ipairs(results) do
@@ -2463,8 +2596,24 @@ local function create_search_module(text, store_mod)
       cache_put(hybrid_cache, cache_key, empty, 256)
       return empty
     end
-    local results = search_by_leaves(store, current, codec, max_results,
+    local single_self_cp = 0
+    if #components == 1 and utf8_length(components[1]) == 1
+       and has_han_char(components[1]) then
+      single_self_cp = decode_next(components[1], 0)
+    end
+    local fetch_limit = single_self_cp ~= 0 and (max_results + 1) or max_results
+    local results = search_by_leaves(store, current, nil, fetch_limit,
                                      disabled_blocks, exclude_entries)
+    if single_self_cp ~= 0 then
+      local filtered = {}
+      for _, id in ipairs(results) do
+        if store:cp_of_id(id) ~= single_self_cp then
+          filtered[#filtered + 1] = id
+          if #filtered >= max_results then break end
+        end
+      end
+      results = filtered
+    end
     cache_put(hybrid_cache, cache_key, results, 256)
     return results
   end
@@ -2516,7 +2665,7 @@ local function create_search_module(text, store_mod)
     end
     if code == "" then return {} end
     code = ascii_lower(code)
-    if not is_ascii_alpha_only(code) then return {} end
+    if not is_ascii_code_only(code) then return {} end
 
     local pkey = codec.id .. ":" .. code .. ":" .. tostring(limit or 0)
     local phit = cache_get(prefix_cache, pkey)

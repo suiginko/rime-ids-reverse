@@ -2,7 +2,7 @@
 schema:
   schema_id: ids_reverse_xh
   name: "部件检字·小鹤"
-  version: "5.0"
+  version: "6.0"
   author:
     - librime-ids-reverse
     - suiginko
@@ -61,6 +61,7 @@ ids_reverse:
   custom_file: ids_custom.txt
   max_results: 150
   algebra:
+    - xform/[1-5]$//
     - xform/^([aoe])(ng)?$/$1$1$2/
     - xform/iu$/Q/
     - xform/(.)ei$/$1W/
@@ -98,14 +99,19 @@ ids_reverse:
   show_block: true
   unshifted_operators: false
   ids_format: unicode
+  operator:
+    plus: "+"
+    minus: "-"
+    exclude: "!"
+    variant: "="
   variant_trigger: "/"
-  variant_replace_key: "Shift+V"
+  replace_key: "Tab"
+  replace_digit_modifier: "Control"
   ids_commit_key: "Control+Shift+I"
 
+  tag: ids_reverse
   search_prefix: ""
-  search_tag: ids_reverse_search
   search_tips: "〔部首小鹤检字〕"
 
   hybrid_prefix: ""
-  hybrid_tag: ids_reverse_hybrid
   hybrid_tips: "〔汉字部件检字〕"

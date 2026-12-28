@@ -2,7 +2,7 @@
 schema:
   schema_id: ids_reverse
   name: "部件检字"
-  version: "5.0"
+  version: "6.0"
   author:
     - librime-ids-reverse
     - suiginko
@@ -60,20 +60,27 @@ ids_reverse:
   data_file: build/ids_data.bin
   custom_file: ids_custom.txt
   max_results: 150
+  algebra:
+    - xform/[1-5]$//
   show_pinyin: true
   show_ids: true
   show_unicode: true
   show_block: true
   unshifted_operators: false
   ids_format: unicode
+  operator:
+    plus: "+"
+    minus: "-"
+    exclude: "!"
+    variant: "="
   variant_trigger: "/"
-  variant_replace_key: "Shift+V"
+  replace_key: "Tab"
+  replace_digit_modifier: "Control"
   ids_commit_key: "Control+Shift+I"
 
+  tag: ids_reverse
   search_prefix: ""
-  search_tag: ids_reverse_search
   search_tips: "〔部首拼音检字〕"
 
   hybrid_prefix: ""
-  hybrid_tag: ids_reverse_hybrid
   hybrid_tips: "〔汉字部件检字〕"

@@ -3,7 +3,7 @@
 -- 本文件仅作为薄装配层，对外暴露四个 Rime 组件与测试内部接口 `_internal`；
 -- 具体逻辑按职责拆分为 `ids_reverse/` 目录下的 7 个独立子模块：
 --   ids_reverse/text.lua       — UTF-8 编解码、规范化映射 (canon) 与注释格式化
---   ids_reverse/store.lua      — IDS4 v4 单文件索引 (`ids_data.bin`) 分页读取与自定义规则
+--   ids_reverse/store.lua      — IDS5 v6 单文件索引 (`ids_data.bin`) 分页读取与自定义规则
 --   ids_reverse/regex.lua      — Boost.Regex 轻量子集与拼写代数快路径规则编译
 --   ids_reverse/codec.lua      — 拼写代数编解码器 (`Codec`) 与拼音音节切分
 --   ids_reverse/search.lua     — 部件分解、倒排求交、RPN 部件代数与多策略排序
@@ -99,7 +99,13 @@ M._internal = {
   rpn_can_apply = config_mod.rpn_can_apply,
   is_single_char_decomp_trigger = config_mod.is_single_char_decomp_trigger,
   is_single_char_decomp_state = config_mod.is_single_char_decomp_state,
+  is_single_char_variant_state = config_mod.is_single_char_variant_state,
+  split_component_expression = search_mod.split_component_expression,
   is_component_expression = text.is_component_expression,
+  normalize_component_expression = text.normalize_component_expression,
+  operator_canonical = text.operator_canonical,
+  operator_display = text.operator_display,
+  match_operator_at = text.match_operator_at,
   is_component_code_pending = config_mod.is_component_code_pending,
   has_han_char = text.has_han_char,
   shorten_last_component_char = config_mod.shorten_last_component_char,
