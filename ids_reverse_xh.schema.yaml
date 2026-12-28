@@ -103,7 +103,7 @@ ids_reverse:
     plus: "+"
     minus: "-"
     exclude: "!"
-    variant: "="
+    variant: "&"
   variant_trigger: "/"
   replace_key: "Tab"
   replace_digit_modifier: "Control"

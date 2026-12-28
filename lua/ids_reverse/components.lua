@@ -373,6 +373,13 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
       elseif c == 0x21 or r == "!" or r == "exclam"
              or (c == 0x31 and key_event:shift()) then
         op = "!"
+      elseif env.config.operator.variant ~= ""
+             and (r == env.config.operator.variant
+                  or (c > 0 and c < 0x80
+                      and string.char(c) == env.config.operator.variant)
+                  or (env.config.operator.variant == "&"
+                      and (c == 0x26 or r == "ampersand"))) then
+        op = env.config.operator.variant
       end
       if op and has_han_char(ctx.input) then
         ctx:push_input(op)
@@ -807,18 +814,21 @@ local function create_components_module(text, store_mod, codec_mod, search_mod, 
       results = search_components(store, query_raw, env.config.max_results,
                                   codec, disabled)
     else
+      -- 单字 + operator.variant 查异体字（如 `龙&`）
+      local variant_op = env.config.operator.variant
+      if variant_op ~= "" and ends_with(query_raw, variant_op) then
+        local base = query_raw:sub(1, #query_raw - #variant_op)
+        if utf8_length(base) == 1 and has_han_char(base) then
+          local cp = decode_next(base, 0)
+          local base_id = cp and store:id_of_cp(cp) or INVALID_ID
+          M.build_variant_candidates(store, base_id, base,
+                                     prefix == "" and "" or input,
+                                     segment, env.config, env.engine.context)
+          return
+        end
+      end
       local tokens = split_component_expression(query_raw, env.config.operator)
       if #tokens == 0 then return end
-      -- 单字 + `=` 查异体字（如 `龙=`）
-      if #tokens == 2 and tokens[2] == "=" and utf8_length(tokens[1]) == 1
-         and has_han_char(tokens[1]) then
-        local cp = decode_next(tokens[1], 0)
-        local base_id = cp and store:id_of_cp(cp) or INVALID_ID
-        M.build_variant_candidates(store, base_id, tokens[1],
-                                   prefix == "" and "" or input,
-                                   segment, env.config, env.engine.context)
-        return
-      end
       results = search_hybrid(store, tokens, env.config.max_results, disabled)
     end
     if #results == 0 then return end
