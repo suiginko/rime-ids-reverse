@@ -421,9 +421,8 @@ function M.block_name(block, cp)
     if cp >= 0x30A0 and cp <= 0x30FF then return "片假名" end
     if cp >= 0x3040 and cp <= 0x309F then return "平假名" end
     if cp >= 0x3000 and cp <= 0x303F then return "符号标点" end
-    if cp >= 0x3200 and cp <= 0x32FF then return "带圈字母" end
-    if cp >= 0x3300 and cp <= 0x33FF then return "兼容符号" end
-    if cp >= 0x1D360 and cp <= 0x1D37F then return "算筹计数" end
+    if cp == 0x32FF or (cp >= 0x337B and cp <= 0x337F) then return "合字" end
+    if cp >= 0x1D372 and cp <= 0x1D376 then return "正字计数" end
     if cp >= 0x25A0 and cp <= 0x25FF then return "几何图形" end
     if cp >= 0x2B730 and cp <= 0x2B73F then return "扩C" end
     if cp >= 0x2B810 and cp <= 0x2B81F then return "扩D" end
